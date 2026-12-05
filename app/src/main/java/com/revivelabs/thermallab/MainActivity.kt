@@ -103,6 +103,8 @@ class MainActivity : Activity() {
                 appendLine("Thermal service GPU: ${format(shizuku?.gpuThermal)}")
                 appendLine("HardwareProperties CPU: ${format(shizuku?.hardwareCpu)}")
                 appendLine("HardwareProperties GPU: ${format(shizuku?.hardwareGpu)}")
+                appendLine("CPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.cpuThermal, shizuku?.hardwareCpu)}")
+                appendLine("GPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.gpuThermal, shizuku?.hardwareGpu)}")
                 appendLine("HardwareProperties skin: ${format(shizuku?.skinThermal)}")
                 appendLine("CPU usage: ${shizuku?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
                 appendLine(shizuku?.cpuStatus ?: "Shizuku read failed.")
@@ -139,6 +141,10 @@ class MainActivity : Activity() {
         clipboard.setPrimaryClip(ClipData.newPlainText("Thermal Lab report", reportView.text))
         Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show()
     }
+
+    private fun difference(first: Float?, second: Float?): String =
+        if (first == null || second == null) "Unavailable"
+        else "${"%.1f".format(Locale.US, first - second)} °C"
 
     private fun format(value: Float?): String =
         value?.let { "${"%.1f".format(Locale.US, it)} °C" } ?: "Unavailable"
