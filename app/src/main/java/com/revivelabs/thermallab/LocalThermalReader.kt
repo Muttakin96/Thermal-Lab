@@ -82,29 +82,31 @@ internal class LocalThermalReader {
         )
     }
 
-    private fun readCpuUsage(): Pair<Int?, String> = try {
-        val line = File("/proc/stat").useLines { lines -> lines.firstOrNull { it.startsWith("cpu ") } }
-            ?: return null to "No aggregate CPU counters found in /proc/stat."
-        val values = line.trim().split(Regex("\\s+")).drop(1).mapNotNull(String::toLongOrNull)
-        if (values.size < 4) return null to "Aggregate CPU counters were incomplete."
-        val total = values.sum()
-        val idle = values[3] + values.getOrElse(4) { 0L }
-        val current = (total - idle) to total
-        val previous = previousCpu
-        previousCpu = current
-        if (previous == null) return null to "Local CPU usage: collecting the first /proc/stat sample."
-        val totalDelta = current.second - previous.second
-        val activeDelta = current.first - previous.first
-        if (totalDelta <= 0L || activeDelta < 0L) {
-            return null to "Local CPU counters reset; collecting a fresh sample."
+    private fun readCpuUsage(): Pair<Int?, String> {
+        return try {
+            val line = File("/proc/stat").useLines { lines -> lines.firstOrNull { it.startsWith("cpu ") } }
+                ?: return null to "No aggregate CPU counters found in /proc/stat."
+            val values = line.trim().split(Regex("\\s+")).drop(1).mapNotNull(String::toLongOrNull)
+            if (values.size < 4) return null to "Aggregate CPU counters were incomplete."
+            val total = values.sum()
+            val idle = values[3] + values.getOrElse(4) { 0L }
+            val current = (total - idle) to total
+            val previous = previousCpu
+            previousCpu = current
+            if (previous == null) return null to "Local CPU usage: collecting the first /proc/stat sample."
+            val totalDelta = current.second - previous.second
+            val activeDelta = current.first - previous.first
+            if (totalDelta <= 0L || activeDelta < 0L) {
+                return null to "Local CPU counters reset; collecting a fresh sample."
+            }
+            ((activeDelta.toDouble() / totalDelta) * 100.0).toInt().coerceIn(0, 100) to
+                "Measured from unprivileged /proc/stat deltas."
+        } catch (_: SecurityException) {
+            previousCpu = null
+            null to "Access to /proc/stat was denied."
+        } catch (_: Exception) {
+            previousCpu = null
+            null to "Could not read /proc/stat."
         }
-        ((activeDelta.toDouble() / totalDelta) * 100.0).toInt().coerceIn(0, 100) to
-            "Measured from unprivileged /proc/stat deltas."
-    } catch (_: SecurityException) {
-        previousCpu = null
-        null to "Access to /proc/stat was denied."
-    } catch (_: Exception) {
-        previousCpu = null
-        null to "Could not read /proc/stat."
     }
 }
