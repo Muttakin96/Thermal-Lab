@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var captureButton: Button
     private var capturing = false
     private var captureGeneration = 0
+    private var pendingExport: String? = null
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == REQUEST_CODE) {
@@ -53,6 +55,7 @@ class MainActivity : Activity() {
             if (capturing) stopCapture() else startCapture()
         }
         findViewById<Button>(R.id.copyButton).setOnClickListener { copyReport() }
+        findViewById<Button>(R.id.exportButton).setOnClickListener { exportReport() }
         Shizuku.addRequestPermissionResultListener(permissionListener)
         updatePermissionStatus()
     }
@@ -236,6 +239,34 @@ class MainActivity : Activity() {
     private fun buildCapturedReport(): String = buildReportHeader() +
         "Capture samples: ${captureSamples.size}\n\n" + captureSamples.joinToString("\n")
 
+    private fun exportReport() {
+        pendingExport = if (captureSamples.isNotEmpty()) buildCapturedReport() else reportView.text.toString()
+        val filename = "ThermalLab-${OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.US))}.txt"
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, filename)
+        }
+        startActivityForResult(intent, EXPORT_REQUEST_CODE)
+    }
+
+    @Deprecated("Deprecated in Android API; retained for minSdk-compatible document picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != EXPORT_REQUEST_CODE) return
+        val content = pendingExport
+        pendingExport = null
+        if (resultCode != RESULT_OK || data?.data == null || content == null) return
+        try {
+            val output = contentResolver.openOutputStream(data.data!!)
+                ?: throw IllegalStateException("Could not open the selected document")
+            output.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+            Toast.makeText(this, "Diagnostic report exported", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Export failed: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun copyReport() {
         val content = if (captureSamples.isNotEmpty()) buildCapturedReport() else reportView.text.toString()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -268,6 +299,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 1001
+        private const val EXPORT_REQUEST_CODE = 1002
         private const val CAPTURE_INTERVAL_MS = 2_000L
         private const val MAX_CAPTURE_SAMPLES = 90
     }
