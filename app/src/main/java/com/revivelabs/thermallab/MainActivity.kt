@@ -143,7 +143,7 @@ class MainActivity : Activity() {
                 if (!capturing || generation != captureGeneration || isFinishing || isDestroyed) return@runOnUiThread
                 captureSamples += sample
                 reportView.text = "Capturing: ${captureSamples.size} / $MAX_CAPTURE_SAMPLES samples\n" +
-                    "Approx. 2-second delay · Foreground only\nLatest: ${sample.substringBefore('\\n')}"
+                    "Approx. 2-second delay · Foreground only\nLatest: ${sample.substringBefore('\n')}"
                 if (captureSamples.size >= MAX_CAPTURE_SAMPLES) {
                     stopCapture()
                 } else {
