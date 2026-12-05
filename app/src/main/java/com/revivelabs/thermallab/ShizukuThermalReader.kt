@@ -10,12 +10,15 @@ internal class ShizukuThermalReader {
         val identity: String,
         val namedSensors: List<String>,
         val cpuThermal: Float?,
+        val cpuSensorName: String?,
         val gpuThermal: Float?,
+        val gpuSensorName: String?,
         val hardwareCpu: Float?,
         val hardwareGpu: Float?,
         val hardwareCpuReadings: List<Float>,
         val hardwareGpuReadings: List<Float>,
         val skinThermal: Float?,
+        val skinReadings: List<Float>,
         val cpuUsage: Int?,
         val cpuStatus: String,
         val errors: List<String>
@@ -45,7 +48,9 @@ internal class ShizukuThermalReader {
         val sensors = ArrayList<String>()
         val errors = ArrayList<String>()
         var cpu: Float? = null
+        var cpuName: String? = null
         var gpu: Float? = null
+        var gpuName: String? = null
 
         try {
             val service = ShizukuBinderAccess.asInterface("thermalservice", "android.os.IThermalService")
@@ -78,8 +83,8 @@ internal class ShizukuThermalReader {
                     }
                     sensors += "$kind | $name | ${"%.1f".format(Locale.US, value)} °C | status=${status ?: "n/a"}"
                     when (type) {
-                        0 -> if (cpu == null || value > cpu!!) cpu = value
-                        1 -> if (gpu == null || value > gpu!!) gpu = value
+                        0 -> if (cpu == null || value > cpu!!) { cpu = value; cpuName = name }
+                        1 -> if (gpu == null || value > gpu!!) { gpu = value; gpuName = name }
                     }
                 } catch (e: Exception) {
                     errors += "Thermal record read failed: ${e.javaClass.simpleName}"
@@ -153,12 +158,15 @@ internal class ShizukuThermalReader {
             identity = "Shizuku UID $uid ($callingPackage)",
             namedSensors = sensors,
             cpuThermal = cpu,
+            cpuSensorName = cpuName,
             gpuThermal = gpu,
+            gpuSensorName = gpuName,
             hardwareCpu = cpuReadings.maxOrNull(),
             hardwareGpu = gpuReadings.maxOrNull(),
             hardwareCpuReadings = cpuReadings,
             hardwareGpuReadings = gpuReadings,
             skinThermal = skinReadings.maxOrNull(),
+            skinReadings = skinReadings,
             cpuUsage = cpuUsage,
             cpuStatus = cpuStatus,
             errors = errors
@@ -170,12 +178,15 @@ internal class ShizukuThermalReader {
         identity = reason,
         namedSensors = emptyList(),
         cpuThermal = null,
+        cpuSensorName = null,
         gpuThermal = null,
+        gpuSensorName = null,
         hardwareCpu = null,
         hardwareGpu = null,
         hardwareCpuReadings = emptyList(),
         hardwareGpuReadings = emptyList(),
         skinThermal = null,
+        skinReadings = emptyList(),
         cpuUsage = null,
         cpuStatus = reason,
         errors = emptyList()
