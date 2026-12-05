@@ -143,7 +143,7 @@ class MainActivity : Activity() {
                 if (!capturing || generation != captureGeneration || isFinishing || isDestroyed) return@runOnUiThread
                 captureSamples += sample
                 reportView.text = "Capturing: ${captureSamples.size} / $MAX_CAPTURE_SAMPLES samples\n" +
-                    "Interval: 2 seconds · Foreground only\n\n" + buildCapturedReport()
+                    "Approx. 2-second delay · Foreground only\nLatest: ${sample.substringBefore('\\n')}"
                 if (captureSamples.size >= MAX_CAPTURE_SAMPLES) {
                     stopCapture()
                 } else {
@@ -186,14 +186,7 @@ class MainActivity : Activity() {
             appendLine("Timestamp: $startedAt")
             appendLine("Elapsed realtime at sample start: $elapsed ms")
             appendLine("Read duration: $readDuration ms")
-            appendLine("DEVICE")
-            appendLine("Manufacturer: ${Build.MANUFACTURER}")
-            appendLine("Model: ${Build.MODEL}")
-            appendLine("Device: ${Build.DEVICE}")
-            appendLine("Product: ${Build.PRODUCT}")
-            appendLine("Hardware: ${Build.HARDWARE}")
-            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine()
+
             appendLine("SHIZUKU")
             appendLine(shizuku?.identity ?: "Read failed unexpectedly.")
             appendLine("Thermal Service CPU: ${format(shizuku?.cpuThermal)}")
@@ -236,7 +229,11 @@ class MainActivity : Activity() {
     private fun buildReportHeader(): String = buildString {
         appendLine("THERMAL LAB DIAGNOSTIC REPORT")
         appendLine("Capture format: timestamped text samples")
-        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("Manufacturer: ${Build.MANUFACTURER}")
+        appendLine("Model: ${Build.MODEL}")
+        appendLine("Device: ${Build.DEVICE}")
+        appendLine("Product: ${Build.PRODUCT}")
+        appendLine("Hardware: ${Build.HARDWARE}")
         appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine()
     }
