@@ -7,20 +7,31 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import rikka.shizuku.Shizuku
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val captureHandler = Handler(Looper.getMainLooper())
+    private val captureRunnable = Runnable { captureNextSample() }
+    private val captureSamples = ArrayList<String>()
     private val shizukuReader = ShizukuThermalReader()
     private val localReader = LocalThermalReader()
     private lateinit var permissionStatus: TextView
     private lateinit var reportView: TextView
     private lateinit var refreshButton: Button
+    private lateinit var captureButton: Button
+    private var capturing = false
+    private var captureGeneration = 0
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == REQUEST_CODE) {
@@ -35,8 +46,12 @@ class MainActivity : Activity() {
         permissionStatus = findViewById(R.id.permissionStatus)
         reportView = findViewById(R.id.report)
         refreshButton = findViewById(R.id.refreshButton)
+        captureButton = findViewById(R.id.captureButton)
         findViewById<Button>(R.id.shizukuButton).setOnClickListener { requestShizukuPermission() }
         refreshButton.setOnClickListener { refresh() }
+        captureButton.setOnClickListener {
+            if (capturing) stopCapture() else startCapture()
+        }
         findViewById<Button>(R.id.copyButton).setOnClickListener { copyReport() }
         Shizuku.addRequestPermissionResultListener(permissionListener)
         updatePermissionStatus()
@@ -47,7 +62,13 @@ class MainActivity : Activity() {
         updatePermissionStatus()
     }
 
+    override fun onPause() {
+        stopCapture()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        captureHandler.removeCallbacks(captureRunnable)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         executor.shutdownNow()
         super.onDestroy()
@@ -83,54 +104,14 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        if (capturing) return
         refreshButton.isEnabled = false
         reportView.text = "Reading available sources..."
         executor.execute {
-            val shizuku = try {
-                shizukuReader.read()
-            } catch (e: Exception) {
-                null
-            }
-            val local = localReader.read()
-            val report = buildString {
-                appendLine("DEVICE")
-                appendLine("${Build.MANUFACTURER} ${Build.MODEL}")
-                appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                appendLine()
-                appendLine("SHIZUKU")
-                appendLine(shizuku?.identity ?: "Read failed unexpectedly.")
-                appendLine("Thermal service CPU: ${format(shizuku?.cpuThermal)}")
-                appendLine("Thermal service GPU: ${format(shizuku?.gpuThermal)}")
-                appendLine("HardwareProperties CPU: ${format(shizuku?.hardwareCpu)}")
-                appendLine("HardwareProperties GPU: ${format(shizuku?.hardwareGpu)}")
-                appendLine("HardwareProperties CPU array: ${formatValues(shizuku?.hardwareCpuReadings)}")
-                appendLine("HardwareProperties GPU array: ${formatValues(shizuku?.hardwareGpuReadings)}")
-                appendLine("CPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.cpuThermal, shizuku?.hardwareCpu)}")
-                appendLine("GPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.gpuThermal, shizuku?.hardwareGpu)}")
-                appendLine("HardwareProperties skin: ${format(shizuku?.skinThermal)}")
-                appendLine("CPU usage: ${shizuku?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
-                appendLine(shizuku?.cpuStatus ?: "Shizuku read failed.")
-                appendLine()
-                appendLine("NAMED THERMAL SENSORS")
-                if (shizuku?.namedSensors.isNullOrEmpty()) appendLine("No named records returned.")
-                else shizuku?.namedSensors?.forEach(::appendLine)
-                appendLine()
-                appendLine("UNPRIVILEGED SOURCES")
-                appendLine(local.accessSummary)
-                local.sensors.forEach(::appendLine)
-                appendLine("CPU usage: ${local.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
-                appendLine(local.cpuStatus)
-                appendLine()
-                appendLine("ERRORS")
-                val errors = shizuku?.errors.orEmpty()
-                if (errors.isEmpty()) appendLine("None reported.")
-                else errors.forEach(::appendLine)
-                appendLine()
-                appendLine("Refresh again to collect the next CPU counter sample.")
-            }
+            val sample = readSample(1)
             runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    reportView.text = report
+                if (!isFinishing && !isDestroyed && !capturing) {
+                    reportView.text = buildReportHeader() + sample
                     refreshButton.isEnabled = true
                     updatePermissionStatus()
                 }
@@ -138,23 +119,156 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun startCapture() {
+        if (capturing || isFinishing || isDestroyed) return
+        capturing = true
+        captureGeneration++
+        captureSamples.clear()
+        refreshButton.isEnabled = false
+        captureButton.text = "Stop Capture"
+        reportView.text = "Capturing diagnostic samples every 2 seconds. Keep Thermal Lab in the foreground.\n\n0 / $MAX_CAPTURE_SAMPLES samples"
+        captureNextSample()
+    }
+
+    private fun captureNextSample() {
+        if (!capturing || isFinishing || isDestroyed) return
+        val generation = captureGeneration
+        val sampleNumber = captureSamples.size + 1
+        executor.execute {
+            val sample = readSample(sampleNumber)
+            runOnUiThread {
+                if (!capturing || generation != captureGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                captureSamples += sample
+                reportView.text = "Capturing: ${captureSamples.size} / $MAX_CAPTURE_SAMPLES samples\n" +
+                    "Interval: 2 seconds · Foreground only\n\n" + buildCapturedReport()
+                if (captureSamples.size >= MAX_CAPTURE_SAMPLES) {
+                    stopCapture()
+                } else {
+                    captureHandler.postDelayed(captureRunnable, CAPTURE_INTERVAL_MS)
+                }
+            }
+        }
+    }
+
+    private fun stopCapture() {
+        if (!capturing) return
+        capturing = false
+        captureGeneration++
+        captureHandler.removeCallbacks(captureRunnable)
+        captureButton.text = "Start Capture"
+        refreshButton.isEnabled = true
+        reportView.text = if (captureSamples.isEmpty()) {
+            "Capture stopped before a sample completed."
+        } else {
+            buildCapturedReport()
+        }
+    }
+
+    private fun readSample(number: Int): String {
+        val startedAt = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+        val elapsed = SystemClock.elapsedRealtime()
+        val shizuku = try {
+            shizukuReader.read()
+        } catch (e: Exception) {
+            null
+        }
+        val local = try {
+            localReader.read()
+        } catch (e: Exception) {
+            null
+        }
+        return buildString {
+            appendLine("SAMPLE $number")
+            appendLine("Timestamp: $startedAt")
+            appendLine("Elapsed realtime: $elapsed ms")
+            appendLine("DEVICE")
+            appendLine("Manufacturer: ${Build.MANUFACTURER}")
+            appendLine("Model: ${Build.MODEL}")
+            appendLine("Device: ${Build.DEVICE}")
+            appendLine("Product: ${Build.PRODUCT}")
+            appendLine("Hardware: ${Build.HARDWARE}")
+            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine()
+            appendLine("SHIZUKU")
+            appendLine(shizuku?.identity ?: "Read failed unexpectedly.")
+            appendLine("Thermal Service CPU: ${format(shizuku?.cpuThermal)}")
+            appendLine("Thermal Service CPU sensor: ${shizuku?.cpuSensorName ?: "Unavailable"}")
+            appendLine("Thermal Service GPU: ${format(shizuku?.gpuThermal)}")
+            appendLine("Thermal Service GPU sensor: ${shizuku?.gpuSensorName ?: "Unavailable"}")
+            appendLine("HardwareProperties CPU readings: ${formatIndexedValues(shizuku?.hardwareCpuReadings)}")
+            appendLine("HardwareProperties GPU readings: ${formatIndexedValues(shizuku?.hardwareGpuReadings)}")
+            appendLine("HardwareProperties CPU selected: ${format(shizuku?.hardwareCpu)}")
+            appendLine("HardwareProperties GPU selected: ${format(shizuku?.hardwareGpu)}")
+            appendLine("CPU interface delta (Thermal - HardwareProperties): ${difference(shizuku?.cpuThermal, shizuku?.hardwareCpu)}")
+            appendLine("GPU interface delta (Thermal - HardwareProperties): ${difference(shizuku?.gpuThermal, shizuku?.hardwareGpu)}")
+            appendLine("HardwareProperties skin readings: ${formatIndexedValues(shizuku?.skinReadings)}")
+            appendLine("CPU usage: ${shizuku?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
+            appendLine(shizuku?.cpuStatus ?: "Shizuku read failed.")
+            appendLine("Selected CPU temperature: ${selectedTemperature(shizuku?.cpuThermal, shizuku?.cpuSensorName, shizuku?.hardwareCpu, shizuku?.hardwareCpuReadings)}")
+            appendLine("Selected GPU temperature: ${selectedTemperature(shizuku?.gpuThermal, shizuku?.gpuSensorName, shizuku?.hardwareGpu, shizuku?.hardwareGpuReadings)}")
+            appendLine()
+            appendLine("ALL THERMAL SERVICE RECORDS")
+            if (shizuku?.namedSensors.isNullOrEmpty()) appendLine("No named records returned.")
+            else shizuku?.namedSensors?.forEach(::appendLine)
+            appendLine()
+            appendLine("UNPRIVILEGED SOURCES")
+            appendLine(local?.accessSummary ?: "Local sensor scan failed.")
+            local?.sensors?.forEach(::appendLine)
+            appendLine("CPU usage: ${local?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
+            appendLine(local?.cpuStatus ?: "Local CPU read failed.")
+            appendLine()
+            appendLine("ERRORS")
+            val errors = shizuku?.errors.orEmpty() + local?.errors.orEmpty()
+            if (errors.isEmpty()) appendLine("None reported.")
+            else errors.forEach(::appendLine)
+            appendLine()
+        }
+    }
+
+    private fun buildReportHeader(): String = buildString {
+        appendLine("THERMAL LAB DIAGNOSTIC REPORT")
+        appendLine("Capture format: timestamped text samples")
+        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine()
+    }
+
+    private fun buildCapturedReport(): String = buildReportHeader() +
+        "Capture samples: ${captureSamples.size}\n\n" + captureSamples.joinToString("\n")
+
     private fun copyReport() {
+        val content = if (captureSamples.isNotEmpty()) buildCapturedReport() else reportView.text.toString()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Thermal Lab report", reportView.text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Thermal Lab report", content))
         Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show()
     }
 
-    private fun formatValues(values: List<Float>?): String =
-        values?.takeIf { it.isNotEmpty() }?.joinToString(", ") { format(it) } ?: "Unavailable"
+    private fun selectedTemperature(
+        thermal: Float?,
+        sensorName: String?,
+        hardware: Float?,
+        readings: List<Float>?
+    ): String = when {
+        thermal != null -> "${format(thermal)} from Thermal Service ($sensorName)"
+        hardware != null -> "${format(hardware)} from HardwareProperties index ${readings?.indexOf(hardware) ?: -1}"
+        else -> "Unavailable"
+    }
+
+    private fun formatIndexedValues(values: List<Float>?): String =
+        values?.takeIf { it.isNotEmpty() }?.mapIndexed { index, value ->
+            "[$index] ${format(value)}"
+        }?.joinToString(", ") ?: "Unavailable"
 
     private fun difference(first: Float?, second: Float?): String =
         if (first == null || second == null) "Unavailable"
         else "${"%.1f".format(Locale.US, first - second)} °C"
 
     private fun format(value: Float?): String =
-        value?.let { "${"%.1f".format(Locale.US, it)} °C" } ?: "Unavailable"
+        value?.let { "${"%.2f".format(Locale.US, it)} °C" } ?: "Unavailable"
 
     companion object {
         private const val REQUEST_CODE = 1001
+        private const val CAPTURE_INTERVAL_MS = 2_000L
+        private const val MAX_CAPTURE_SAMPLES = 90
     }
 }
