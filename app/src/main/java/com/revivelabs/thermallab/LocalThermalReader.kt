@@ -8,7 +8,8 @@ internal class LocalThermalReader {
         val sensors: List<String>,
         val cpuUsage: Int?,
         val cpuStatus: String,
-        val accessSummary: String
+        val accessSummary: String,
+        val errors: List<String>
     )
 
     private var previousCpu: Pair<Long, Long>? = null
@@ -19,6 +20,7 @@ internal class LocalThermalReader {
         var scanned = 0
         var readable = 0
         var denied = 0
+        val errors = ArrayList<String>()
 
         fun readSensor(file: File, parent: File, hwmon: Boolean) {
             scanned++
@@ -31,7 +33,9 @@ internal class LocalThermalReader {
                     File(parent, "type").takeIf { it.canRead() }
                         ?.readText()?.trim().orEmpty().ifBlank { parent.name }
                 }
-                val raw = file.readText().trim().toLongOrNull() ?: return
+                val rawText = file.readText().trim()
+                val raw = rawText.toLongOrNull()
+                if (raw == null) { denied++; return }
                 val celsius = if (raw !in -20L..150L) raw / 1000f else raw.toFloat()
                 if (celsius !in -20f..150f) return
                 readable++
@@ -43,11 +47,13 @@ internal class LocalThermalReader {
                     "skin" in normalized -> "SKIN"
                     else -> "OTHER"
                 }
-                sensors += "$category | $label: ${"%.1f".format(Locale.US, celsius)} °C  [${file.path}]"
-            } catch (_: SecurityException) {
+                sensors += "$category | $label: ${"%.2f".format(Locale.US, celsius)} °C | raw=$raw | [${file.path}]"
+            } catch (e: SecurityException) {
                 denied++
-            } catch (_: Exception) {
+                if (errors.size < 20) errors += "Sensor access denied (${file.path}): ${e.javaClass.simpleName}"
+            } catch (e: Exception) {
                 denied++
+                if (errors.size < 20) errors += "Sensor read failed (${file.path}): ${e.javaClass.simpleName}"
             }
         }
 
@@ -57,8 +63,9 @@ internal class LocalThermalReader {
                     readSensor(File(zone, "temp"), zone, false)
                 }
             }
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
             denied++
+            errors += "Thermal-zone directory access: ${e.javaClass.simpleName}"
         }
 
         try {
@@ -69,8 +76,9 @@ internal class LocalThermalReader {
                     }
                 }
             }
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
             denied++
+            errors += "hwmon directory access: ${e.javaClass.simpleName}"
         }
 
         val (usage, status) = readCpuUsage()
@@ -78,7 +86,8 @@ internal class LocalThermalReader {
             sensors = sensors,
             cpuUsage = usage,
             cpuStatus = status,
-            accessSummary = "Local sensor files: $readable readable / $scanned found; $denied denied or unreadable."
+            accessSummary = "Local sensor files: $readable readable / $scanned found; $denied denied or unreadable.",
+            errors = errors
         )
     }
 
