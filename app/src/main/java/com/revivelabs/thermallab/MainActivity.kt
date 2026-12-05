@@ -219,6 +219,8 @@ class MainActivity : Activity() {
             appendLine("UNPRIVILEGED SOURCES")
             appendLine("Local normalization: raw values in -20..150 are treated as °C; other values are divided by 1000.")
             appendLine(local?.accessSummary ?: "Local sensor scan failed.")
+            appendLine("Local selected CPU sensor: ${local?.selectedCpuSensor ?: "Unavailable"}")
+            appendLine("Local selected GPU sensor: ${local?.selectedGpuSensor ?: "Unavailable"}")
             local?.sensors?.forEach(::appendLine)
             appendLine("CPU usage: ${local?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
             appendLine(local?.cpuStatus ?: "Local CPU read failed.")
