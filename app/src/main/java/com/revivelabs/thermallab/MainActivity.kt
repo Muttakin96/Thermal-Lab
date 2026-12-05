@@ -180,10 +180,12 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             null
         }
+        val readDuration = SystemClock.elapsedRealtime() - elapsed
         return buildString {
             appendLine("SAMPLE $number")
             appendLine("Timestamp: $startedAt")
-            appendLine("Elapsed realtime: $elapsed ms")
+            appendLine("Elapsed realtime at sample start: $elapsed ms")
+            appendLine("Read duration: $readDuration ms")
             appendLine("DEVICE")
             appendLine("Manufacturer: ${Build.MANUFACTURER}")
             appendLine("Model: ${Build.MODEL}")
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
             else shizuku?.namedSensors?.forEach(::appendLine)
             appendLine()
             appendLine("UNPRIVILEGED SOURCES")
+            appendLine("Local normalization: raw values in -20..150 are treated as °C; other values are divided by 1000.")
             appendLine(local?.accessSummary ?: "Local sensor scan failed.")
             local?.sensors?.forEach(::appendLine)
             appendLine("CPU usage: ${local?.cpuUsage?.let { "$it%" } ?: "Unavailable"}")
@@ -255,10 +258,11 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != EXPORT_REQUEST_CODE) return
         val content = pendingExport
+        val uri = data?.data
         pendingExport = null
-        if (resultCode != RESULT_OK || data?.data == null || content == null) return
+        if (resultCode != RESULT_OK || uri == null || content == null) return
         try {
-            val output = contentResolver.openOutputStream(data.data!!)
+            val output = contentResolver.openOutputStream(uri)
                 ?: throw IllegalStateException("Could not open the selected document")
             output.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
             Toast.makeText(this, "Diagnostic report exported", Toast.LENGTH_SHORT).show()
