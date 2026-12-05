@@ -103,6 +103,8 @@ class MainActivity : Activity() {
                 appendLine("Thermal service GPU: ${format(shizuku?.gpuThermal)}")
                 appendLine("HardwareProperties CPU: ${format(shizuku?.hardwareCpu)}")
                 appendLine("HardwareProperties GPU: ${format(shizuku?.hardwareGpu)}")
+                appendLine("HardwareProperties CPU array: ${formatValues(shizuku?.hardwareCpuReadings)}")
+                appendLine("HardwareProperties GPU array: ${formatValues(shizuku?.hardwareGpuReadings)}")
                 appendLine("CPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.cpuThermal, shizuku?.hardwareCpu)}")
                 appendLine("GPU source delta (Thermal - HardwareProperties): ${difference(shizuku?.gpuThermal, shizuku?.hardwareGpu)}")
                 appendLine("HardwareProperties skin: ${format(shizuku?.skinThermal)}")
@@ -141,6 +143,9 @@ class MainActivity : Activity() {
         clipboard.setPrimaryClip(ClipData.newPlainText("Thermal Lab report", reportView.text))
         Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show()
     }
+
+    private fun formatValues(values: List<Float>?): String =
+        values?.takeIf { it.isNotEmpty() }?.joinToString(", ") { format(it) } ?: "Unavailable"
 
     private fun difference(first: Float?, second: Float?): String =
         if (first == null || second == null) "Unavailable"
