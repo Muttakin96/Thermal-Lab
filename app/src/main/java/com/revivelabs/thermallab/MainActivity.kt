@@ -170,14 +170,18 @@ class MainActivity : Activity() {
     private fun readSample(number: Int): String {
         val startedAt = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
         val elapsed = SystemClock.elapsedRealtime()
+        var shizukuFailure: String? = null
         val shizuku = try {
             shizukuReader.read()
         } catch (e: Exception) {
+            shizukuFailure = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
             null
         }
+        var localFailure: String? = null
         val local = try {
             localReader.read()
         } catch (e: Exception) {
+            localFailure = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
             null
         }
         val readDuration = SystemClock.elapsedRealtime() - elapsed
@@ -219,7 +223,8 @@ class MainActivity : Activity() {
             appendLine(local?.cpuStatus ?: "Local CPU read failed.")
             appendLine()
             appendLine("ERRORS")
-            val errors = shizuku?.errors.orEmpty() + local?.errors.orEmpty()
+            val errors = shizuku?.errors.orEmpty() + local?.errors.orEmpty() +
+                listOfNotNull(shizukuFailure?.let { "Shizuku reader: $it" }, localFailure?.let { "Local reader: $it" })
             if (errors.isEmpty()) appendLine("None reported.")
             else errors.forEach(::appendLine)
             appendLine()
