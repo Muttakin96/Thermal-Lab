@@ -48,6 +48,7 @@ internal class ThermalCaptureService : Service() {
 
         try {
             startForegroundCompat()
+            running = true
             reportFile.writeText(reportBuilder.reportHeader())
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
                 .putBoolean(KEY_ACTIVE, true)
@@ -162,6 +163,7 @@ internal class ThermalCaptureService : Service() {
     private fun stopCapture() {
         if (stopped) return
         stopped = true
+        running = false
         handler.removeCallbacks(sampleTask)
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, false)
@@ -175,6 +177,7 @@ internal class ThermalCaptureService : Service() {
     override fun onDestroy() {
         if (!stopped) {
             stopped = true
+            running = false
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putBoolean(KEY_ACTIVE, false).apply()
             if (::wakeLock.isInitialized && wakeLock.isHeld) wakeLock.release()
         }
@@ -186,6 +189,9 @@ internal class ThermalCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        @Volatile
+        private var running = false
+
         const val ACTION_START = "com.revivelabs.thermallab.action.START_CAPTURE"
         const val ACTION_STOP = "com.revivelabs.thermallab.action.STOP_CAPTURE"
         const val PREFERENCES = "thermal_capture"
@@ -201,9 +207,7 @@ internal class ThermalCaptureService : Service() {
         private const val NOTIFICATION_UPDATE_INTERVAL = 10
         private const val MAX_DURATION_MS = 10 * 60 * 1000L
 
-        fun isActive(context: Context): Boolean =
-            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .getBoolean(KEY_ACTIVE, false)
+        fun isActive(context: Context): Boolean = running
 
         fun start(context: Context) {
             val intent = Intent(context, ThermalCaptureService::class.java).setAction(ACTION_START)
