@@ -13,6 +13,8 @@ internal class ShizukuThermalReader {
         val gpuThermal: Float?,
         val hardwareCpu: Float?,
         val hardwareGpu: Float?,
+        val hardwareCpuReadings: List<Float>,
+        val hardwareGpuReadings: List<Float>,
         val skinThermal: Float?,
         val cpuUsage: Int?,
         val cpuStatus: String,
@@ -87,28 +89,36 @@ internal class ShizukuThermalReader {
             errors += "thermalservice: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
         }
 
-        var hardwareCpu: Float? = null
-        var hardwareGpu: Float? = null
-        var skin: Float? = null
+        val hardware = try {
+            ShizukuBinderAccess.asInterface(
+                "hardware_properties",
+                "android.os.IHardwarePropertiesManager"
+            )
+        } catch (e: Exception) {
+            errors += "hardware_properties: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+            null
+        }
+
+        fun temperatures(type: Int): List<Float> = try {
+            val values = hardware?.let {
+                ShizukuBinderAccess.invoke(it, "getDeviceTemperatures", callingPackage, type, 0)
+            } as? FloatArray
+            values?.filter { it.isFinite() && it in -20f..150f }.orEmpty()
+        } catch (e: Exception) {
+            errors += "HardwareProperties type $type: ${e.javaClass.simpleName}"
+            emptyList()
+        }
+
+        val cpuReadings = temperatures(0)
+        val gpuReadings = temperatures(1)
+        val skinReadings = temperatures(3)
         var cpuUsage: Int? = null
         var cpuStatus = "CPU usage was not returned."
 
         try {
-            val hardware = ShizukuBinderAccess.asInterface(
-                "hardware_properties",
-                "android.os.IHardwarePropertiesManager"
-            )
-            fun temperatures(type: Int): Float? {
-                val values = ShizukuBinderAccess.invoke(
-                    hardware, "getDeviceTemperatures", callingPackage, type, 0
-                ) as? FloatArray ?: return null
-                return values.filter { it.isFinite() && it in -20f..150f }.maxOrNull()
-            }
-            hardwareCpu = temperatures(0)
-            hardwareGpu = temperatures(1)
-            skin = temperatures(3)
-
-            val records = ShizukuBinderAccess.invoke(hardware, "getCpuUsages", callingPackage) as? Array<*>
+            val records = hardware?.let {
+                ShizukuBinderAccess.invoke(it, "getCpuUsages", callingPackage)
+            } as? Array<*>
             val current = records?.mapNotNull { record ->
                 if (record == null) return@mapNotNull null
                 val active = (ShizukuBinderAccess.invoke(record, "getActive") as? Number)?.toLong()
@@ -135,7 +145,7 @@ internal class ShizukuThermalReader {
         } catch (e: Exception) {
             previousCpuCounters = null
             cpuStatus = "Shizuku CPU counters unavailable: ${e.javaClass.simpleName}."
-            errors += "hardware_properties: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+            errors += "Shizuku CPU counters: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
         }
 
         return Result(
@@ -144,9 +154,11 @@ internal class ShizukuThermalReader {
             namedSensors = sensors,
             cpuThermal = cpu,
             gpuThermal = gpu,
-            hardwareCpu = hardwareCpu,
-            hardwareGpu = hardwareGpu,
-            skinThermal = skin,
+            hardwareCpu = cpuReadings.maxOrNull(),
+            hardwareGpu = gpuReadings.maxOrNull(),
+            hardwareCpuReadings = cpuReadings,
+            hardwareGpuReadings = gpuReadings,
+            skinThermal = skinReadings.maxOrNull(),
             cpuUsage = cpuUsage,
             cpuStatus = cpuStatus,
             errors = errors
@@ -161,6 +173,8 @@ internal class ShizukuThermalReader {
         gpuThermal = null,
         hardwareCpu = null,
         hardwareGpu = null,
+        hardwareCpuReadings = emptyList(),
+        hardwareGpuReadings = emptyList(),
         skinThermal = null,
         cpuUsage = null,
         cpuStatus = reason,
