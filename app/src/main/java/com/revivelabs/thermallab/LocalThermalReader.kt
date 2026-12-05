@@ -20,39 +20,59 @@ internal class LocalThermalReader {
         var readable = 0
         var denied = 0
 
-        fun scan(directory: File, hwmon: Boolean) {
-            val entries = directory.listFiles() ?: return
-            entries.forEach { file ->
-                if (hwmon) {
-                    if (!file.name.matches(Regex("temp[0-9]+_input"))) return@forEach
-                } else if (!file.name.startsWith("thermal_zone")) return@forEach
-
-                scanned++
-                try {
-                    val label = if (hwmon) {
-                        val prefix = file.name.removeSuffix("_input")
-                        File(directory, "${prefix}_label").takeIf { it.canRead() }
-                            ?.readText()?.trim().orEmpty().ifBlank { prefix }
-                    } else {
-                        File(file, "type").takeIf { it.canRead() }
-                            ?.readText()?.trim().orEmpty().ifBlank { file.name }
-                    }
-                    val valueFile = if (hwmon) file else File(file, "temp")
-                    val raw = valueFile.readText().trim().toLongOrNull() ?: return@forEach
-                    val celsius = if (raw > 1000L || raw < -1000L) raw / 1000f else raw.toFloat()
-                    if (celsius !in -20f..150f) return@forEach
-                    readable++
-                    sensors += "$label: ${"%.1f".format(Locale.US, celsius)} °C  [${valueFile.path}]"
-                } catch (_: SecurityException) {
-                    denied++
-                } catch (_: Exception) {
-                    denied++
+        fun readSensor(file: File, parent: File, hwmon: Boolean) {
+            scanned++
+            try {
+                val label = if (hwmon) {
+                    val prefix = file.name.removeSuffix("_input")
+                    File(parent, "${prefix}_label").takeIf { it.canRead() }
+                        ?.readText()?.trim().orEmpty().ifBlank { prefix }
+                } else {
+                    File(parent, "type").takeIf { it.canRead() }
+                        ?.readText()?.trim().orEmpty().ifBlank { parent.name }
                 }
+                val raw = file.readText().trim().toLongOrNull() ?: return
+                val celsius = if (raw > 1000L || raw < -1000L) raw / 1000f else raw.toFloat()
+                if (celsius !in -20f..150f) return
+                readable++
+                val normalized = label.lowercase(Locale.ROOT)
+                val category = when {
+                    "gpu" in normalized -> "GPU"
+                    "cpu" in normalized || "apc" in normalized || "cluster" in normalized -> "CPU"
+                    "battery" in normalized || "batt" in normalized -> "BATTERY"
+                    "skin" in normalized -> "SKIN"
+                    else -> "OTHER"
+                }
+                sensors += "$category | $label: ${"%.1f".format(Locale.US, celsius)} °C  [${file.path}]"
+            } catch (_: SecurityException) {
+                denied++
+            } catch (_: Exception) {
+                denied++
             }
         }
 
-        scan(File("/sys/class/thermal"), false)
-        scan(File("/sys/class/hwmon"), true)
+        try {
+            File("/sys/class/thermal").listFiles().orEmpty().forEach { zone ->
+                if (zone.name.startsWith("thermal_zone")) {
+                    readSensor(File(zone, "temp"), zone, false)
+                }
+            }
+        } catch (_: SecurityException) {
+            denied++
+        }
+
+        try {
+            File("/sys/class/hwmon").listFiles().orEmpty().forEach { device ->
+                device.listFiles().orEmpty().forEach { input ->
+                    if (input.name.matches(Regex("temp[0-9]+_input"))) {
+                        readSensor(input, device, true)
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            denied++
+        }
+
         val (usage, status) = readCpuUsage()
         return Result(
             sensors = sensors,
