@@ -242,7 +242,8 @@ class MainActivity : Activity() {
     }
 
     private fun buildCapturedReport(): String = buildReportHeader() +
-        "Capture samples: ${captureSamples.size}\n\n" + captureSamples.joinToString("\n")
+        "Capture mode: foreground-only\nSampling delay: approximately 2 seconds after each sample\nMaximum samples: $MAX_CAPTURE_SAMPLES\nCapture samples: ${captureSamples.size}\n\n" +
+        captureSamples.joinToString("\n")
 
     private fun exportReport() {
         pendingExport = if (captureSamples.isNotEmpty()) buildCapturedReport() else reportView.text.toString()
