@@ -32,7 +32,7 @@ internal class LocalThermalReader {
                         ?.readText()?.trim().orEmpty().ifBlank { parent.name }
                 }
                 val raw = file.readText().trim().toLongOrNull() ?: return
-                val celsius = if (raw > 1000L || raw < -1000L) raw / 1000f else raw.toFloat()
+                val celsius = if (raw !in -20L..150L) raw / 1000f else raw.toFloat()
                 if (celsius !in -20f..150f) return
                 readable++
                 val normalized = label.lowercase(Locale.ROOT)
