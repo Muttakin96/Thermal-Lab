@@ -13,7 +13,7 @@ Thermal values are reported as exposed by Android or the vendor HAL. The app can
 
 ## Build
 
-Open the project in Android Studio or build with a compatible Android Gradle Plugin 9.4 / Gradle 9.5 environment.
+Open the project in Android Studio or build with a compatible Android Gradle Plugin 9.3 / Gradle 9.5 environment.
 
 ## Runtime
 
