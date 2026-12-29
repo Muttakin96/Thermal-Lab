@@ -14,7 +14,7 @@ public final class VolumeActionActivity extends Activity {
             audioManager.adjustSuggestedStreamVolume(
                     BuildConfig.VOLUME_DIRECTION,
                     AudioManager.USE_DEFAULT_STREAM_TYPE,
-                    AudioManager.FLAG_SHOW_UI
+                    0
             );
         }
 
