@@ -28,16 +28,15 @@ public final class VolumeActionActivity extends Activity {
             preferences.edit().putLong(KEY_LAST_TAP, now).apply();
 
             if (showPanel) {
-                audioManager.adjustStreamVolume(
-                        getPanelStream(audioManager),
+                // Let AudioService select the same stream as the hardware volume keys.
+                audioManager.adjustSuggestedStreamVolume(
                         AudioManager.ADJUST_SAME,
+                        AudioManager.USE_DEFAULT_STREAM_TYPE,
                         AudioManager.FLAG_SHOW_UI
                 );
             }
 
-            // Keep stream selection inside AudioService, as with the hardware volume keys.
-            // Do not request the panel here: FLAG_SHOW_UI can suppress rapid adjustments
-            // while Android is bringing up its volume controller.
+            // Apply every tap without repeatedly reopening or dismissing the panel.
             audioManager.adjustSuggestedStreamVolume(
                     BuildConfig.VOLUME_DIRECTION,
                     AudioManager.USE_DEFAULT_STREAM_TYPE,
@@ -46,25 +45,5 @@ public final class VolumeActionActivity extends Activity {
         }
 
         finish();
-    }
-
-    private static int getPanelStream(AudioManager audioManager) {
-        int mode = audioManager.getMode();
-
-        if (mode == AudioManager.MODE_IN_CALL) {
-            return AudioManager.STREAM_VOICE_CALL;
-        }
-        if (mode == AudioManager.MODE_IN_COMMUNICATION) {
-            return audioManager.isBluetoothScoOn()
-                    ? AudioManager.STREAM_BLUETOOTH_SCO
-                    : AudioManager.STREAM_VOICE_CALL;
-        }
-        if (audioManager.isStreamActive(AudioManager.STREAM_RING, 5_000)) {
-            return AudioManager.STREAM_RING;
-        }
-        if (audioManager.isStreamActive(AudioManager.STREAM_NOTIFICATION, 5_000)) {
-            return AudioManager.STREAM_NOTIFICATION;
-        }
-        return AudioManager.STREAM_MUSIC;
     }
 }
