@@ -4,15 +4,17 @@ import android.app.Activity;
 import android.media.AudioManager;
 import android.os.Bundle;
 
-public final class VolumeActionActivity extends Activity {
+public abstract class VolumeActionActivity extends Activity {
+    protected abstract int getVolumeDirection();
+
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    protected final void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (audioManager != null && !audioManager.isVolumeFixed()) {
             audioManager.adjustSuggestedStreamVolume(
-                    BuildConfig.VOLUME_DIRECTION,
+                    getVolumeDirection(),
                     AudioManager.USE_DEFAULT_STREAM_TYPE,
                     0
             );
