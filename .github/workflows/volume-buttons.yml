@@ -35,16 +35,14 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build both APKs
+      - name: Build one APK
         working-directory: tools/VolumeButtons
-        run: gradle --no-daemon assemblePlusDebug assembleMinusDebug
+        run: gradle --no-daemon assembleDebug
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: volume-buttons-apks
-          path: |
-            tools/VolumeButtons/app/build/outputs/apk/plus/debug/*.apk
-            tools/VolumeButtons/app/build/outputs/apk/minus/debug/*.apk
+          name: volume-buttons-apk
+          path: tools/VolumeButtons/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
