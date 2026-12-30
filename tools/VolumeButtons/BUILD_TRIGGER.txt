@@ -1,1 +1,1 @@
-Build trigger for rapid-tap fix commit 07eadd992c70a55aa783134797039a6d24e23c7b.
+Trigger build for rapid-tap fix. Revision 2.
